@@ -141,6 +141,7 @@ const ViewPage = () => {
   const [mode, setMode] = useState("Rotations");
   const [stationCode, setStationCode] = useState("DEL");
   const [stationsData, setStationsData] = useState([]);
+  const [flightStations, setFlightStations] = useState([]);
   const [stationsLoading, setStationsLoading] = useState(true);
   const [timezone, setTimezone] = useState("");
   const [timezoneReady, setTimezoneReady] = useState(false);
@@ -267,8 +268,8 @@ const ViewPage = () => {
       .map((station) => String(station.stationName || station.station || station.code || "").trim().toUpperCase())
       .filter(Boolean);
 
-    return [...new Set(stations)].sort((a, b) => a.localeCompare(b));
-  }, [stationsData]);
+    return [...new Set([...stations, ...flightStations])].sort((a, b) => a.localeCompare(b));
+  }, [stationsData, flightStations]);
 
   useEffect(() => {
     if (mode !== "Station" || stationOptions.length === 0) return;
@@ -289,6 +290,7 @@ const ViewPage = () => {
         });
 
         setData(response.data?.rows || []);
+        setFlightStations(response.data?.stations || []);
       } catch (error) {
         console.error("Error fetching view data", error);
       } finally {

@@ -1,4 +1,10 @@
 export const CTD_DEFAULTS = Object.freeze({ condition: "Normal", thrust: 0, derate: 0 });
+export function ctdEffectiveDate(engine, date, range, monthly) {
+  if (!monthly) return date;
+  const effective = [date, range.max, engine.exit?.slice(0, 10)].filter(Boolean).sort()[0];
+  const first = [date.slice(0, 7) + "-01", range.min, engine.entry?.slice(0, 10)].filter(Boolean).sort().at(-1);
+  return effective >= first ? effective : null;
+}
 export function ctdError(metric, value) {
   if (metric === "condition") return typeof value === "string" && /^[a-z0-9 %.-]{1,40}$/i.test(value.trim()) && value.trim() ? "" : "Enter a Condition (up to 40 characters).";
   const number = Number(value);

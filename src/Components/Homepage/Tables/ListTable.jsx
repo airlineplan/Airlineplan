@@ -400,7 +400,7 @@ const ListTable = () => {
       }
       // ---- All Numeric Fields (dynamic handling for strings/decimals) ----
       else {
-        const rawVal = f[metricKey];
+        const rawVal = metricKey === "rpk" ? (f.rsk ?? f.rpk) : f[metricKey];
 
         if (typeof rawVal === "number") {
           val = rawVal;
@@ -512,6 +512,7 @@ const ListTable = () => {
       "rpk",
       "cargoAtk",
       "cargoRtk",
+      "CargoCapT",
       "CargoT"
     ];
 
@@ -591,9 +592,11 @@ const ListTable = () => {
   };
 
   const updateFilter = (key, val) => setFilters(prev => ({ ...prev, [key]: val }));
+  const warningCount = rawFlights.filter(flight => flight.importWarnings?.length).length;
 
   return (
     <div className="w-full h-full p-6 space-y-6 flex flex-col min-h-[calc(100vh-180px)]">
+      {warningCount > 0 && <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{warningCount} flights have missing reference data. Totals include available values. Review Data warnings in FLGTs.</p>}
 
       {/* --- TOP FILTERS --- */}
       <div className="flex flex-col xl:flex-row gap-6 relative z-50">

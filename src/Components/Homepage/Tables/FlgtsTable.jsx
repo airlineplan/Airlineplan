@@ -44,8 +44,9 @@ const COLUMNS_CONFIG = [
   { id: 'CargoT', key: 'CargoT', label: 'Cargo T', minWidth: '100px', masterOnly: true, isFloat: true },
   { id: 'ask', key: 'ask', label: 'ASK', minWidth: '90px', masterOnly: true, isInt: true },
   { id: 'rsk', key: 'rsk', label: 'RSK', minWidth: '90px', masterOnly: true, isInt: true },
-  { id: 'cargoAtk', key: 'cargoAtk', label: 'Cargo ATK', minWidth: '100px', masterOnly: true, isInt: true },
-  { id: 'cargoRtk', key: 'cargoRtk', label: 'Cargo RTK', minWidth: '100px', masterOnly: true, isInt: true },
+  { id: 'cargoAtk', key: 'cargoAtk', label: 'Cargo ATK', minWidth: '100px', masterOnly: true, isFloat: true },
+  { id: 'cargoRtk', key: 'cargoRtk', label: 'Cargo RTK', minWidth: '100px', masterOnly: true, isFloat: true },
+  { id: 'importWarnings', key: 'importWarnings', label: 'Data warnings', minWidth: '240px', masterOnly: true, filterable: false },
   { id: 'engineFuelConsumption', key: 'engineFuelConsumption', label: 'Engine fuel consumption', minWidth: '150px', masterOnly: true, isFloat: true, filterable: false },
   { id: 'engineFuelCost', key: 'engineFuelCost', label: 'Engine fuel cost', minWidth: '130px', masterOnly: true, isFloat: true, filterable: false },
   { id: 'engineFuelCostCCY', key: 'engineFuelCostCCY', label: 'Engine fuel CCY', minWidth: '120px', masterOnly: true, filterable: false },
@@ -181,8 +182,10 @@ const FlgtsTable = ({ isMaster = true, showCostColumns = true }) => {
   const visibleColumns = useMemo(() => {
     const columns = [...COLUMNS_CONFIG, ...FLIGHT_COST_COLUMNS.filter(column => !COLUMNS_CONFIG.some(existing => existing.key === column.key))];
     return columns.filter(col => isMaster || !col.masterOnly)
-      .filter(col => showCostColumns || !(COST_COLUMN_KEYS.has(col.key) || FLIGHT_COST_COLUMNS.some(column => column.key === col.key)));
-  }, [isMaster, showCostColumns]);
+      .filter(col => showCostColumns || !(COST_COLUMN_KEYS.has(col.key) || FLIGHT_COST_COLUMNS.some(column => column.key === col.key)))
+      .map(col => filters.category === "Actual" || filters.category === "Invoiced"
+        ? { ...col, label: col.key === "std" ? "ATD (LT)" : col.key === "sta" ? "ATA (LT)" : col.label } : col);
+  }, [isMaster, showCostColumns, filters.category]);
 
   const fetchFlights = useCallback(async (page, limit, currentFilters) => {
     setLoading(true);
@@ -293,6 +296,7 @@ const FlgtsTable = ({ isMaster = true, showCostColumns = true }) => {
 
   const renderCell = (row, col) => {
     let val = row[col.key];
+    if (col.key === 'importWarnings') return (val || []).join('; ');
 
     if (col.key === 'acftType') {
       val = row.aircraft?.registration || row.acftType;

@@ -2889,10 +2889,13 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
       ["closingBalance", "Closing bal"],
       ["ccy", "CCY"],
       ["invoiceSource", "Source"],
+      ["rateDetails", "Rate details"],
     ];
     const rows = maintenanceReserveSchedule.map((row) =>
       columns.reduce((acc, [key, label]) => {
-        acc[label] = key === "invoiceSource" ? (row.invoiceLocked ? "Invoice" : "Generated") : row[key] ?? "";
+        acc[label] = key === "invoiceSource" ? (row.invoiceLocked ? "Invoice" : "Generated")
+          : key === "rateDetails" ? (row.smDetail ? JSON.stringify(row.smDetail) : "")
+          : row[key] ?? "";
         return acc;
       }, {})
     );
@@ -3079,8 +3082,15 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
                       { label: "PN", key: "pn" },
                       { label: "SN", key: "sn" },
                       { label: "Driver", key: "driver" },
-                      { label: "Rate", key: "rate", type: "number", renderCell: row => <span title={row.invoiceLocked ? `${row.invoiceFileName || "Invoice"} · ${row.invoiceAppliedAt || ""} · ${row.invoiceStatus || ""}` : row.smDetail ? JSON.stringify(row.smDetail) : ""}>{row.invoiceLocked && "🔒 "}{row.rate ?? ""}{row.invoiceLocked && <span className="ml-1 text-xs text-indigo-600">Invoice</span>}</span> },
-                      { label: "Driver value", key: "driverValue", type: "number" },
+                      { label: "Rate", key: "rate", type: "number", renderCell: row => {
+                        const detail = row.smDetail;
+                        const description = detail?.warning || (detail
+                          ? `${detail.hours} FH / ${detail.departures} cycles; H:C ${detail.hc}; settings ${detail.effectiveDate}; base rate ${detail.baseRate} × escalation ${detail.escalationFactor} = ${detail.finalRate}`
+                          : "");
+                        const title = row.invoiceLocked ? `${row.invoiceFileName || "Invoice"} · ${row.invoiceAppliedAt || ""} · ${row.invoiceStatus || ""}` : description;
+                        return <span title={title}>{row.invoiceLocked && "🔒 "}{detail?.warning && !row.invoiceLocked ? <span className="text-rose-600">Missing rate</span> : row.rate ?? ""}{row.invoiceLocked && <span className="ml-1 text-xs text-indigo-600">Invoice</span>}</span>;
+                      } },
+                      { label: "Driver value", key: "driverValue", type: "number", renderCell: row => <span title={String(row.driverValue ?? "")}>{row.driverValue == null ? "" : Number(Number(row.driverValue).toFixed(6))}</span> },
                       { label: "Contribution", key: "contribution", type: "number" },
                       { label: "Drawdown", key: "drawdown", type: "number" },
                       { label: "Balance", key: "balance", type: "number" },

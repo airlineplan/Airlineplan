@@ -1150,7 +1150,7 @@ const MaintenanceDashboard = () => {
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-700 text-slate-700 dark:text-slate-300">
                             {filteredMaintenanceData.map((row) => (
-                                <tr key={`maint-${row.id}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                  <tr key={`maint-${row.id}`} title={row.statusMessage || ""} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                                     <td className="p-2 border-r border-slate-200 dark:border-slate-700">{row.msn}</td>
                                     <td className="p-2 border-r border-slate-200 dark:border-slate-700">{row.pn}</td>
                                     <td className="p-2 border-r border-slate-200 dark:border-slate-700">{row.sn}</td>

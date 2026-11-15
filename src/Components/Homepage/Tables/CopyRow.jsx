@@ -270,6 +270,8 @@ export default function CopyRow(props) {
 
   const decimalToHHMM = (decimal) => {
     if (!decimal) return "";
+    const time = String(decimal).trim().match(/^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?$/);
+    if (time) return `${time[1].padStart(2, "0")}:${time[2]}`;
 
     const num = parseFloat(decimal);
     if (isNaN(num)) return decimal;

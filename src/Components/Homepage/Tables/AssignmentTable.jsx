@@ -133,7 +133,7 @@ const AssignmentTable = () => {
 
             // Determine which day of the week this date is (0 = Sunday, 1 = Monday)
             const dateObj = new Date(assign.date);
-            const jsDayOfWeek = dateObj.getDay();
+            const jsDayOfWeek = dateObj.getUTCDay();
 
             // Map JS Day (0-6) to our DAYS array keys
             const dayMap = { 1: "mon", 2: "tue", 3: "wed", 4: "thu", 5: "fri", 6: "sat", 0: "sun" };
