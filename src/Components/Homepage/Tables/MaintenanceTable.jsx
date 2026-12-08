@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import api from "../../../apiConfig";
 import {
@@ -118,6 +118,8 @@ const MaintenanceDashboard = () => {
 
     // Dynamic State for Main Tables
     const [maintenanceData, setMaintenanceData] = useState([]);
+    const [maintenanceStatusMessage, setMaintenanceStatusMessage] = useState("");
+    const dashboardRequest = useRef(0);
     const [targetData, setTargetData] = useState([]);
     const [calendarData, setCalendarData] = useState([]);
     const [groundDays, setGroundDays] = useState([]);
@@ -133,7 +135,9 @@ const MaintenanceDashboard = () => {
     }, []);
 
     const fetchDashboardData = async () => {
+        const requestId = ++dashboardRequest.current;
         setMaintenanceData([]);
+        setMaintenanceStatusMessage("Loading maintenance status…");
         try {
             const res = await api.get('/maintenance/dashboard', {
                 params: {
@@ -141,9 +145,14 @@ const MaintenanceDashboard = () => {
                     msnEsn: selectedMsn || undefined
                 }
             });
+            if (requestId !== dashboardRequest.current) return;
             setMaintenanceData(Array.isArray(res.data?.data?.maintenanceData) ? res.data.data.maintenanceData : []);
+            setMaintenanceStatusMessage(res.data?.data?.statusMessage || "");
         } catch (error) {
             console.error("Failed to fetch dashboard data:", error);
+            if (requestId === dashboardRequest.current) {
+                setMaintenanceStatusMessage("Maintenance status could not be loaded for this date.");
+            }
         }
     };
 
@@ -197,7 +206,10 @@ const MaintenanceDashboard = () => {
 
         fetchCalendarData();
 
-        return () => clearTimeout(timeoutId);
+        return () => {
+            clearTimeout(timeoutId);
+            dashboardRequest.current += 1;
+        };
     }, [selectedDate, selectedMsn]);
 
     const handleCalendarFieldChange = (id, field, value) => {
@@ -1123,6 +1135,7 @@ const MaintenanceDashboard = () => {
                         <DatePickerInput
                             value={selectedDate}
                             onChange={setSelectedDate}
+                            aria-label="Maintenance reporting date"
                             className="border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-base px-2 py-1 rounded outline-none focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500"
                         />
 
@@ -1138,6 +1151,7 @@ const MaintenanceDashboard = () => {
                                 {renderHeader("SN/BN", "sn")}
                                 {renderHeader("Titled/Spare", "titled")}
                                 <th colSpan={9} className="p-2 border border-slate-200 dark:border-slate-700 font-bold text-center bg-slate-200/50 dark:bg-slate-700/50">Maintenance status</th>
+                                <th rowSpan={2} className={statusHeaderClass}>Data source</th>
                                 <th rowSpan={2} className={actionHeaderClass}>Action</th>
                             </tr>
                             <tr className="bg-slate-50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400">
@@ -1155,15 +1169,14 @@ const MaintenanceDashboard = () => {
                                     <td className="p-2 border-r border-slate-200 dark:border-slate-700">{row.pn}</td>
                                     <td className="p-2 border-r border-slate-200 dark:border-slate-700">{row.sn}</td>
                                     <td className="p-2 border-r border-slate-200 dark:border-slate-700">{row.titled}</td>
-                                    <td className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">{row.tsn}</td>
-                                    <td className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">{row.csn}</td>
-                                    <td className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">{row.dsn}</td>
-                                    <td className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">{row.tso}</td>
-                                    <td className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">{row.cso}</td>
-                                    <td className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">{row.dso}</td>
-                                    <td className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">{row.tsr}</td>
-                                    <td className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">{row.csr}</td>
-                                    <td className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">{row.dsr}</td>
+                                    {Object.keys(STATUS_LABELS).map(key => (
+                                        <td key={key} className="p-2 border-r border-slate-200 dark:border-slate-700 text-right">
+                                            {row[key] === "" || row[key] == null ? "—" : row[key]}
+                                        </td>
+                                    ))}
+                                    <td className="max-w-72 whitespace-normal p-2">
+                                        {row.statusMessage || (row.statusSource === "projected" ? "Projected" : "Saved status")}
+                                    </td>
                                     <td className={actionCellClass}>
                                         <div className="flex items-center justify-center gap-2">
                                             <button
@@ -1177,6 +1190,9 @@ const MaintenanceDashboard = () => {
                                     </td>
                                 </tr>
                             ))}
+                            {!filteredMaintenanceData.length && maintenanceStatusMessage && (
+                                <tr><td colSpan={15} role="status" className="p-3">{maintenanceStatusMessage}</td></tr>
+                            )}
                         </tbody>
                     </table>
                 </div>

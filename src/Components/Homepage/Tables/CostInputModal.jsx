@@ -225,6 +225,8 @@ const MAINTENANCE_DRIVER_OPTIONS = [
   { label: "BH", value: "BH" },
   { label: "Month", value: "MONTH" },
   { label: "Departures", value: "DEPARTURES" },
+  { label: "Cycles", value: "CYCLES" },
+  { label: "APU hours", value: "APUHR" },
 ];
 const DEFAULT_MAINTENANCE_DRIVER = "FH";
 const MAINTENANCE_DRIVER_VALUES = new Set(MAINTENANCE_DRIVER_OPTIONS.map((option) => option.value));
@@ -293,7 +295,8 @@ const mergeRotableChangeCostRows = (maintenanceRows = [], costRows = []) => {
 };
 const normalizeMaintenanceDriver = (value) => {
   const raw = normalizeText(value);
-  if (["CYCLE", "CYCLES", "DEPARTURE", "DEPARTURES"].includes(raw)) return "DEPARTURES";
+  if (["CYCLE", "CYCLES"].includes(raw)) return "CYCLES";
+  if (["DEPARTURE", "DEPARTURES"].includes(raw)) return "DEPARTURES";
   if (["MONTH", "MONTHLY", "DAY", "DAYS"].includes(raw)) return "MONTH";
   if (["APUHR", "APU HR", "APUHOUR", "APU HOURS"].includes(raw)) return "APUHR";
   if (["BH", "FH"].includes(raw)) return raw;
@@ -355,58 +358,11 @@ const parseDateValue = (value) => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-const formatDateKey = (date) => `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
 const monthStartKey = (value) => {
   const date = parseDateValue(value);
   if (!date) return "";
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-01`;
 };
-const getUtcMonthStart = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
-const getDaysInUtcMonth = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-const isSameUtcMonth = (a, b) => (
-  a && b &&
-  a.getUTCFullYear() === b.getUTCFullYear() &&
-  a.getUTCMonth() === b.getUTCMonth()
-);
-
-const getMaintenanceMonthlyFactor = (postingDate, fromDateValue, toDateValue) => {
-  const monthStart = getUtcMonthStart(new Date(Date.UTC(postingDate.getUTCFullYear(), postingDate.getUTCMonth() - 1, 1)));
-  const startDate = parseDateValue(fromDateValue);
-  const endDate = parseDateValue(toDateValue);
-
-  if (startDate && !endDate && isSameUtcMonth(startDate, monthStart)) {
-    if (startDate.getUTCDate() === 1) return 1;
-    return startDate.getUTCDate() / getDaysInUtcMonth(monthStart);
-  }
-
-  if (!startDate && endDate && isSameUtcMonth(endDate, monthStart)) {
-    if (endDate.getUTCDate() === getDaysInUtcMonth(monthStart)) return 1;
-    return endDate.getUTCDate() / 31;
-  }
-
-  if (startDate && endDate && isSameUtcMonth(startDate, monthStart) && isSameUtcMonth(endDate, monthStart)) {
-    if (startDate.getUTCDate() === 1 && endDate.getUTCDate() === getDaysInUtcMonth(monthStart)) return 1;
-    if (endDate.getUTCDate() === getDaysInUtcMonth(monthStart)) {
-      if (startDate.getUTCDate() === 1) return 1;
-      return startDate.getUTCDate() / getDaysInUtcMonth(monthStart);
-    }
-    if (startDate.getUTCDate() === 1) return endDate.getUTCDate() / 31;
-    return endDate.getUTCDate() / 31;
-  }
-
-  if (startDate && isSameUtcMonth(startDate, monthStart)) {
-    if (startDate.getUTCDate() === 1) return 1;
-    return startDate.getUTCDate() / getDaysInUtcMonth(monthStart);
-  }
-
-  if (endDate && isSameUtcMonth(endDate, monthStart)) {
-    if (endDate.getUTCDate() === getDaysInUtcMonth(monthStart)) return 1;
-    return endDate.getUTCDate() / 31;
-  }
-
-  return 1;
-};
-
 const getScheduleTransactionOrder = (row = {}) => {
   const transactionType = normalizeText(row.transactionType);
   if (transactionType === "OPENING BALANCE") return 1;
@@ -423,6 +379,13 @@ const sortMaintenanceReserveRows = (rows = []) => [...rows].sort((a, b) => (
   String(a.date || "").localeCompare(String(b.date || "")) ||
   getScheduleTransactionOrder(a) - getScheduleTransactionOrder(b)
 ));
+
+const utilisationWarnings = {
+  unresolved: "Component installation or aircraft mapping could not be resolved.",
+  missing: "No eligible utilisation data is available for this period.",
+  partial: "Some utilisation data or installation history is missing for this period.",
+};
+const hasMissingReserveUsage = (row) => !row.invoiceLocked && ["missing", "unresolved"].includes(row.utilisationStatus);
 
 const normalizeMaintenanceReserveScheduleRows = (rows = []) => sortMaintenanceReserveRows(
   (Array.isArray(rows) ? rows : []).map((row) => {
@@ -513,143 +476,6 @@ const getSchMxEventIdentity = (row = {}) => {
     normalizeText(row?.pn),
     normalizeText(row?.snBn || row?.sn),
   ].join("|");
-};
-
-const generateMaintenanceMonthlyDates = (asOnDate, endDate) => {
-  const start = parseDateValue(asOnDate);
-  const end = parseDateValue(endDate);
-  if (!start || !end) return [];
-  const dates = [];
-  const finalPostingDate = end.getUTCDate() === 1
-    ? new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1))
-    : new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 1));
-  for (
-    let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
-    cursor <= finalPostingDate;
-    cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1))
-  ) {
-    dates.push(new Date(cursor));
-  }
-  return dates;
-};
-
-const escalateRate = (row, scheduleDate) => {
-  const baseRate = toNumeric(row.setRate);
-  const escalation = toNumeric(row.annualEscalation ?? row.annualEscl);
-  const anniversary = parseDateValue(row.anniversaryDate || row.anniversary || row.asOnDate);
-  if (!baseRate || !escalation || !anniversary || !scheduleDate) return Number(baseRate.toFixed(2));
-  let years = scheduleDate.getUTCFullYear() - anniversary.getUTCFullYear();
-  const anniversaryThisYear = new Date(Date.UTC(scheduleDate.getUTCFullYear(), anniversary.getUTCMonth(), anniversary.getUTCDate()));
-  if (scheduleDate > anniversaryThisYear) years += 1;
-  return Number((baseRate * ((1 + escalation / 100) ** Math.max(years, 0))).toFixed(2));
-};
-
-const generateMaintenanceReserveScheduleRows = (settingsRows = [], existingRows = [], maintenanceEvents = []) => {
-  const normalizedSettingsRows = normalizeMaintenanceSettingsRows(settingsRows);
-  const rows = (Array.isArray(existingRows) ? existingRows : [])
-    .filter((row) => normalizeText(row?.source) && normalizeText(row?.source) !== "GENERATED");
-
-  normalizedSettingsRows.forEach((row) => {
-    const start = parseDateValue(row.asOnDate);
-    const end = parseDateValue(row.endDate || row.asOnDate);
-    if (!start || !end || !row.mrAccId) return;
-
-    const openingBalance = toNumeric(row.setBalance);
-    rows.push({
-      date: formatDateKey(start),
-      mrAccId: row.mrAccId || "",
-      schMxEvent: row.schMxEvent || "",
-      acftRegn: normalizeText(row.acftRegn || row.aircraftRegn),
-      pn: normalizeText(row.pn),
-      sn: normalizeText(row.sn),
-      driver: normalizeMaintenanceSettingsDriver(row.driver),
-      rate: Number(toNumeric(row.setRate).toFixed(2)),
-      driverValue: "",
-      contribution: "",
-      openingBalance,
-      drawdown: "",
-      closingBalance: openingBalance,
-      balance: openingBalance,
-      ccy: normalizeText(row.ccy),
-      source: "generated",
-      transactionType: "Opening Balance",
-      notes: "",
-    });
-
-    generateMaintenanceMonthlyDates(row.asOnDate, row.endDate || row.asOnDate).forEach((cursor) => {
-      const date = formatDateKey(cursor);
-      const driver = normalizeMaintenanceSettingsDriver(row.driver);
-      const rate = row.setRateType === "SM" ? "" : escalateRate(row, cursor);
-      const driverValue = driver === "MONTH"
-        ? getMaintenanceMonthlyFactor(cursor, row.asOnDate, row.endDate)
-        : 0;
-      rows.push({
-        date,
-        mrAccId: row.mrAccId || "",
-        schMxEvent: row.schMxEvent || "",
-        acftRegn: normalizeText(row.acftRegn || row.aircraftRegn),
-        pn: normalizeText(row.pn),
-        sn: normalizeText(row.sn),
-        driver,
-        rate,
-        driverValue,
-        monthNumber: driverValue,
-        contribution: Number((rate * driverValue).toFixed(2)),
-        drawdown: 0,
-        ccy: normalizeText(row.ccy),
-        source: "generated",
-        transactionType: "Monthly Contribution",
-        notes: "",
-      });
-    });
-
-    (Array.isArray(maintenanceEvents) ? maintenanceEvents : [])
-      .filter((event) => normalizeText(event?.mrAccId) === normalizeText(row.mrAccId) && event?.drawdownDate && toNumeric(event?.mrDrawdown))
-      .forEach((event, index) => rows.push({
-        date: toIsoDate(event.drawdownDate) || event.drawdownDate,
-        mrAccId: row.mrAccId || "",
-        schMxEvent: row.schMxEvent || "",
-        acftRegn: normalizeText(row.acftRegn || row.aircraftRegn),
-        pn: normalizeText(event.pn || row.pn),
-        sn: normalizeText(row.sn || event.snBn || event.sn),
-        driver: "",
-        rate: "",
-        driverValue: "",
-        contribution: "",
-        drawdown: toNumeric(event.mrDrawdown),
-        ccy: normalizeText(row.ccy),
-        source: "generated",
-        sourceEventId: event.id || event._id || `${event.mrAccId}-${event.drawdownDate}-${index}`,
-        transactionType: "Drawdown",
-        notes: "",
-      }));
-  });
-
-  const identity = row => [normalizeText(row.mrAccId), normalizeText(row.sn || row.msn), toIsoDate(row.date) || row.date, normalizeText(row.transactionType)].join("|");
-  const lockedRows = (Array.isArray(existingRows) ? existingRows : []).filter(row => row.invoiceLocked);
-  const lockedByIdentity = new Map(lockedRows.map(row => [identity(row), row]));
-  const seen = new Set();
-  const preservedRows = rows.map(row => {
-    const key = identity(row);
-    seen.add(key);
-    return lockedByIdentity.get(key) || row;
-  });
-  lockedRows.forEach(row => { if (!seen.has(identity(row))) preservedRows.push(row); });
-  const balances = new Map();
-  return normalizeMaintenanceReserveScheduleRows(preservedRows).map((row) => {
-    const key = [normalizeText(row.mrAccId), normalizeText(row.sn || row.msn)].join("|");
-    if (normalizeText(row.transactionType) === "OPENING BALANCE") {
-      const balance = toNumeric(row.balance ?? row.closingBalance ?? row.openingBalance);
-      balances.set(key, balance);
-      return { ...row, openingBalance: balance, closingBalance: balance, balance };
-    }
-    const openingBalance = balances.has(key) ? balances.get(key) : toNumeric(row.openingBalance);
-    const contribution = toNumeric(row.contribution);
-    const drawdown = toNumeric(row.drawdown ?? row.mrDrawdown);
-    const balance = Number((openingBalance + contribution - drawdown).toFixed(2));
-    balances.set(key, balance);
-    return { ...row, openingBalance, drawdown, closingBalance: balance, balance };
-  });
 };
 
 const applyMasterStartDateToLeasedReserve = (rows = [], masterStartDate = "") => {
@@ -2504,6 +2330,12 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
   const [otherMx, setOtherMx] = useState([]);
   const [rotableChanges, setRotableChanges] = useState([]);
   const [generatingMrSchedule, setGeneratingMrSchedule] = useState(false);
+  const [loadingCostConfig, setLoadingCostConfig] = useState(false);
+  const [costConfigLoadFailed, setCostConfigLoadFailed] = useState(false);
+  const [savingCostConfig, setSavingCostConfig] = useState(false);
+  const [mrScheduleDirty, setMrScheduleDirty] = useState(false);
+  const mrScheduleBusy = loadingCostConfig || savingCostConfig || generatingMrSchedule;
+  const mrScheduleHasWarnings = maintenanceReserveSchedule.some(row => !row.invoiceLocked && utilisationWarnings[row.utilisationStatus]);
   const [fxCurrencyOptions, setFxCurrencyOptions] = useState(DEFAULT_CURRENCY_OPTIONS);
   const [masterDateRange, setMasterDateRange] = useState({ minDate: "", maxDate: "" });
   const [costInputOptions, setCostInputOptions] = useState({
@@ -2529,15 +2361,12 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
   const [otherDoc, setOtherDoc] = useState([]);
 
   const updateLeasedReserve = (nextValue) => {
+    setMrScheduleDirty(true);
     setLeasedReserve((prevRows) => {
       const rawRows = typeof nextValue === "function" ? nextValue(prevRows) : nextValue;
-      const nextRows = normalizeMaintenanceSettingsRows(
+      return normalizeMaintenanceSettingsRows(
         applyMasterStartDateToLeasedReserve(rawRows, masterDateRange.minDate)
       );
-      setMaintenanceReserveSchedule((prevSchedule) => normalizeMaintenanceReserveScheduleRows(
-        generateMaintenanceReserveScheduleRows(nextRows, prevSchedule, schMxEvents)
-      ));
-      return nextRows;
     });
   };
 
@@ -2553,6 +2382,8 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
 
   useEffect(() => {
     if (isOpen) {
+      setLoadingCostConfig(true);
+      setCostConfigLoadFailed(false);
       Promise.all([
         api.get("/cost-config"),
         api.get("/maintenance/rotables").catch((error) => {
@@ -2580,6 +2411,7 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
             const loadedMaintenanceReserveSchedule = normalizeMaintenanceReserveScheduleRows(d.maintenanceReserveSchedule || []);
             setLeasedReserve(loadedLeasedReserve);
             setMaintenanceReserveSchedule(loadedMaintenanceReserveSchedule);
+            setMrScheduleDirty(false);
             setAircraftOnwing(d.aircraftOnwing || []);
             setSchMxEvents(normalizeSchMxEventRows(d.schMxEvents || [], loadedMaintenanceReserveSchedule));
             setSchMxEventExclusions(d.schMxEventExclusions || []);
@@ -2605,7 +2437,12 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
             setOtherDoc(d.otherDoc || []);
           }
         })
-        .catch(err => console.error("Error fetching cost config", err));
+        .catch(err => {
+          console.error("Error fetching cost config", err);
+          setCostConfigLoadFailed(true);
+          toast.error("Failed to load Cost Inputs and the Maintenance Reserve schedule.");
+        })
+        .finally(() => setLoadingCostConfig(false));
 
       api.get("/revenue-config")
         .then((response) => {
@@ -2702,6 +2539,7 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
   }, [isOpen, masterDateRange.minDate]);
 
   const handleSave = async (options = {}) => {
+    setSavingCostConfig(true);
     try {
       const missingApuStationIndex = (Array.isArray(apuUsage) ? apuUsage : []).findIndex((row) => {
         const addlnUse = String(row?.addlnUse || "N").trim().toUpperCase();
@@ -2715,16 +2553,12 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
       }
 
       const validMaintenanceSettingDrivers = new Set(MAINTENANCE_DRIVER_OPTIONS.map((option) => option.value));
-      const validScheduleDrivers = new Set(["BH", "FH", "DEPARTURES", "MONTH", "APUHR", ""]);
+      const validScheduleDrivers = new Set([...validMaintenanceSettingDrivers, ""]);
       const effectiveLeasedReserve = normalizeMaintenanceSettingsRows(
         applyMasterStartDateToLeasedReserve(leasedReserve, masterDateRange.minDate)
       );
       const persistableLeasedReserve = effectiveLeasedReserve.filter(hasMaintenanceSettingContent);
-      const effectiveMaintenanceReserveSchedule = normalizeMaintenanceReserveScheduleRows(generateMaintenanceReserveScheduleRows(
-        persistableLeasedReserve,
-        maintenanceReserveSchedule,
-        schMxEvents
-      ));
+      const effectiveMaintenanceReserveSchedule = maintenanceReserveSchedule;
       const settingsDriverIndex = persistableLeasedReserve.findIndex((row) => !validMaintenanceSettingDrivers.has(normalizeMaintenanceDriver(row?.driver)));
       if (settingsDriverIndex >= 0) {
         toast.error(`Maintenance Reserve Settings row ${settingsDriverIndex + 1}: enter a valid Driver.`);
@@ -2778,7 +2612,10 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
       };
 
       const saved = await api.post("/cost-config", payload);
-      if (saved.data.data?.maintenanceReserveSchedule) setMaintenanceReserveSchedule(normalizeMaintenanceReserveScheduleRows(saved.data.data.maintenanceReserveSchedule));
+      if (saved.data.data?.maintenanceReserveSchedule) {
+        setMaintenanceReserveSchedule(normalizeMaintenanceReserveScheduleRows(saved.data.data.maintenanceReserveSchedule));
+        setMrScheduleDirty(false);
+      }
       await api.post("/apu-fuel-costs/rebuild");
       toast.success("Cost logic configurations saved successfully!");
       onSaved?.();
@@ -2788,6 +2625,8 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
       console.error("Error saving cost config", err);
       toast.error("Failed to save cost configurations");
       return false;
+    } finally {
+      setSavingCostConfig(false);
     }
   };
 
@@ -2849,18 +2688,13 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
         aircraftOnwing,
         schMxEvents,
       });
-      setMaintenanceReserveSchedule(normalizeMaintenanceReserveScheduleRows(response.data?.data || []));
+      if (!response.data?.success || !Array.isArray(response.data.data)) throw new Error("Invalid reserve schedule response");
+      setMaintenanceReserveSchedule(normalizeMaintenanceReserveScheduleRows(response.data.data));
+      setMrScheduleDirty(false);
       toast.success("Maintenance Reserve schedule generated.");
     } catch (error) {
       console.error("Error generating maintenance reserve schedule", error);
-      setMaintenanceReserveSchedule((prev) => normalizeMaintenanceReserveScheduleRows(generateMaintenanceReserveScheduleRows(
-        normalizeMaintenanceSettingsRows(
-          applyMasterStartDateToLeasedReserve(leasedReserve, masterDateRange.minDate)
-        ),
-        prev,
-        schMxEvents
-      )));
-      toast.warn("Generated schedule locally; save to recalculate contribution amounts.");
+      toast.error("Failed to recalculate the Maintenance Reserve schedule.");
     } finally {
       setGeneratingMrSchedule(false);
     }
@@ -2881,6 +2715,7 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
       ["driver", "Driver"],
       ["rate", "Rate"],
       ["driverValue", "Driver value"],
+      ["utilisationStatus", "Utilisation status"],
       ["contribution", "Contribution"],
       ["drawdown", "Drawdown"],
       ["balance", "Balance"],
@@ -2895,6 +2730,7 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
       columns.reduce((acc, [key, label]) => {
         acc[label] = key === "invoiceSource" ? (row.invoiceLocked ? "Invoice" : "Generated")
           : key === "rateDetails" ? (row.smDetail ? JSON.stringify(row.smDetail) : "")
+          : hasMissingReserveUsage(row) && ["driverValue", "contribution"].includes(key) ? ""
           : row[key] ?? "";
         return acc;
       }, {})
@@ -2943,9 +2779,10 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
                 </button>
                 <button
                   onClick={handleSave}
+                  disabled={mrScheduleBusy || costConfigLoadFailed}
                   className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-500/20 font-medium"
                 >
-                  <Save size={16} /> Save Changes
+                  <Save size={16} /> {savingCostConfig ? "Saving…" : "Save Changes"}
                 </button>
               </div>
             </div>
@@ -3051,23 +2888,28 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
                     { label: "End date", key: "endDate", type: "date" },
                   ]}
                 />
-                <div>
+                <div aria-busy={mrScheduleBusy}>
                   <div className="flex justify-end gap-2 -mb-2">
-                    <button onClick={async () => { if (await handleSave({ keepOpen: true })) setInvoiceOpen(true); }} className="rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-700">Upload Invoice</button>
+                    <button disabled={mrScheduleBusy || costConfigLoadFailed} onClick={async () => { if (await handleSave({ keepOpen: true })) setInvoiceOpen(true); }} className="rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-700">Upload Invoice</button>
                     <button
                       onClick={downloadMaintenanceReserveSchedule}
+                      disabled={mrScheduleBusy || mrScheduleDirty || costConfigLoadFailed}
                       className="flex items-center gap-1 px-3 py-2 text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-800"
                     >
                       <Download size={14} /> Download
                     </button>
                     <button
                       onClick={handleGenerateMaintenanceReserveSchedule}
-                      disabled={generatingMrSchedule}
+                      disabled={mrScheduleBusy || costConfigLoadFailed}
                       className="flex items-center gap-1 px-3 py-2 text-sm font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded dark:bg-indigo-900/30 dark:text-indigo-400 dark:hover:bg-indigo-900/50"
                     >
                       <Plus size={14} /> {generatingMrSchedule ? "Generating..." : "Generate Schedule"}
                     </button>
                   </div>
+                  {costConfigLoadFailed && <p role="alert" className="mt-4 text-sm text-rose-600">Schedule unavailable. Reopen Cost Inputs to retry.</p>}
+                  {mrScheduleBusy && <p role="status" className="mt-4 text-sm">Calculating Maintenance Reserve schedule…</p>}
+                  {!mrScheduleBusy && mrScheduleDirty && <p role="status" className="mt-4 text-sm">Generate or save to update the schedule for the edited settings.</p>}
+                  {!mrScheduleBusy && mrScheduleHasWarnings && <p role="status" className="mt-4 text-sm text-amber-700 dark:text-amber-400">Some periods have incomplete utilisation. Balances include only available contributions.</p>}
                   <EditableTable
                     title="Maintenance Reserve schedule"
                     data={maintenanceReserveSchedule}
@@ -3090,8 +2932,15 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
                         const title = row.invoiceLocked ? `${row.invoiceFileName || "Invoice"} · ${row.invoiceAppliedAt || ""} · ${row.invoiceStatus || ""}` : description;
                         return <span title={title}>{row.invoiceLocked && "🔒 "}{detail?.warning && !row.invoiceLocked ? <span className="text-rose-600">Missing rate</span> : row.rate ?? ""}{row.invoiceLocked && <span className="ml-1 text-xs text-indigo-600">Invoice</span>}</span>;
                       } },
-                      { label: "Driver value", key: "driverValue", type: "number", renderCell: row => <span title={String(row.driverValue ?? "")}>{row.driverValue == null ? "" : Number(Number(row.driverValue).toFixed(6))}</span> },
-                      { label: "Contribution", key: "contribution", type: "number" },
+                      { label: "Driver value", key: "driverValue", type: "number", renderCell: row => {
+                        const warning = !row.invoiceLocked && utilisationWarnings[row.utilisationStatus];
+                        const value = row.driverValue === "" || row.driverValue == null ? "" : Number(Number(row.driverValue).toFixed(6));
+                        return <span title={warning || (row.utilisationStatus === "spare" ? "Spare throughout the utilisation period" : String(value))} className={warning ? "text-amber-700 dark:text-amber-400" : ""}>
+                          {hasMissingReserveUsage(row) ? (row.utilisationStatus === "unresolved" ? "Mapping unavailable" : "Data unavailable") : value}
+                          {row.utilisationStatus === "partial" && !row.invoiceLocked && " (partial)"}
+                        </span>;
+                      } },
+                      { label: "Contribution", key: "contribution", type: "number", renderCell: row => hasMissingReserveUsage(row) ? "—" : row.contribution },
                       { label: "Drawdown", key: "drawdown", type: "number" },
                       { label: "Balance", key: "balance", type: "number" },
                       { label: "Transaction type", key: "transactionType" },
