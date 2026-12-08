@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import api from "../../../apiConfig";
+import { ScheduleArrivalStatus } from "./ScheduleArrivalStatus";
+import { arrivalDayLabel, arrivalMismatch, useScheduleArrival } from "./useScheduleArrival";
 import dayjs from "dayjs";
 import moment from "moment";
 import { motion, AnimatePresence } from "framer-motion";
@@ -188,10 +190,10 @@ const Rotations = () => {
   useEffect(() => {
     if (rotationDevelopmentTableData.length > 0) {
       const lastItem = rotationDevelopmentTableData[rotationDevelopmentTableData.length - 1];
-      setStd(addTime(lastItem.sta, lastItem.gt));
+      setStd(lastItem.nextDepartureLocal || addTime(lastItem.sta, lastItem.gt));
       setDepStn(lastItem.arrStn);
       setOriginalDepStn(lastItem.arrStn); // Track original for fallback
-      setOriginalStd(addTime(lastItem.sta, lastItem.gt));
+      setOriginalStd(lastItem.nextDepartureLocal || addTime(lastItem.sta, lastItem.gt));
     } else {
       setStd("");
       setDepStn("");
@@ -201,7 +203,7 @@ const Rotations = () => {
   const getFgtsWORotations = async (pageOverride) => {
     const lastObject = rotationDevelopmentTableData[rotationDevelopmentTableData.length - 1];
     let allowedDeptStn = lastObject ? lastObject.arrStn : "";
-    let allowedStdLt = lastObject ? addTime(lastObject.sta, lastObject.gt) : "";
+    let allowedStdLt = lastObject ? lastObject.nextDepartureLocal || addTime(lastObject.sta, lastObject.gt) : "";
 
     const requestData = {
       allowedDeptStn,
@@ -285,9 +287,22 @@ const Rotations = () => {
     } catch (e) { toast.error("Error saving rotation"); }
   };
 
+  const arrival = useScheduleArrival({
+    depStn: depStn.trim() || originalDepStn, std: std.trim() || originalStd, arrStn, bt,
+    effFromDt: effFromDate, effToDt: effToDate, dow,
+    rotation: {
+      rotationNumber: selectedRotation, depNumber: rotationDevelopmentTableData.length + 1,
+      flightNumber: flight, variant: selectedVariant, gt,
+    },
+  }, Boolean(selectedRotation && selectedVariant && flight && effToDate && dow));
+
   const handleAddCurrent = async () => {
     if (!effFromDate || !effToDate) {
       setLeftPanelError(true);
+      return;
+    }
+    if (!arrival.value || arrivalMismatch(sta, arrival.value)) {
+      toast.error(arrival.error || "Check the calculated arrival time before adding the leg.");
       return;
     }
     setIsLoading(true);
@@ -298,7 +313,7 @@ const Rotations = () => {
         flightNumber: flight,
         depStn: depStn.trim() || originalDepStn,
         std: std.trim() || originalStd,
-        bt, sta, arrStn, variant: selectedVariant, dow,
+        bt, sta: sta || arrival.value.sta, arrivalDayOffset: arrival.value.arrivalDayOffset, arrStn, variant: selectedVariant, dow,
         effFromDate, effToDate, domIntl, gt
       });
 
@@ -567,7 +582,7 @@ const Rotations = () => {
                     <td className="p-2 text-center text-sm text-slate-600 dark:text-slate-300">{row.depStn}</td>
                     <td className="p-2 text-center text-sm text-slate-600 dark:text-slate-300">{row.std}</td>
                     <td className="p-2 text-center text-sm text-slate-600 dark:text-slate-300 font-mono">{row.bt}</td>
-                    <td className="p-2 text-center text-sm text-slate-600 dark:text-slate-300">{row.sta}</td>
+                    <td className="p-2 text-center text-sm text-slate-600 dark:text-slate-300">{row.sta}{arrivalDayLabel(row.arrivalDayOffset)}</td>
                     <td className="p-2 text-center text-sm text-slate-600 dark:text-slate-300">{row.arrStn}</td>
                     <td className="p-2 text-center text-sm text-slate-600 dark:text-slate-300">{row.domIntl}</td>
                     <td className="p-2 text-center text-sm text-slate-600 dark:text-slate-300 font-mono">{row.gt}</td>
@@ -581,7 +596,10 @@ const Rotations = () => {
                     <td className="p-1"><StyledInput value={depStn} onChange={e => setDepStn(e.target.value)} placeholder="Dep" className="h-8 text-sm text-center" /></td>
                     <td className="p-1"><StyledInput type="time" value={std} onChange={e => setStd(e.target.value)} className="h-8 text-sm text-center" /></td>
                     <td className="p-1"><StyledInput type="time" value={bt} onChange={e => setBt(e.target.value)} className="h-8 text-sm text-center" /></td>
-                    <td className="p-1"><StyledInput type="time" value={sta} onChange={e => setSta(e.target.value)} className="h-8 text-sm text-center" /></td>
+                    <td className="p-1">
+                      <StyledInput type="time" value={sta || arrival.value?.sta || ""} onChange={e => setSta(e.target.value)} className="h-8 text-sm text-center" />
+                      <ScheduleArrivalStatus preview={arrival} manual={sta} onUseCalculated={() => setSta("")} />
+                    </td>
                     <td className="p-1"><StyledInput value={arrStn} onChange={e => setArrStn(e.target.value)} placeholder="Arr" className="h-8 text-sm text-center" /></td>
                     <td className="p-1"><StyledInput value={domIntl} onChange={e => setDomIntl(e.target.value)} placeholder="D/I" className="h-8 text-sm text-center" /></td>
                     <td className="p-1"><StyledInput type="time" value={gt} onChange={e => setGt(e.target.value)} className="h-8 text-sm text-center" /></td>

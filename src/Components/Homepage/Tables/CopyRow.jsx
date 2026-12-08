@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import api from "../../../apiConfig";
+import { ScheduleArrivalStatus } from "./ScheduleArrivalStatus";
+import { arrivalMismatch, useScheduleArrival } from "./useScheduleArrival";
 import dayjs from "dayjs";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "react-toastify";
@@ -127,6 +129,7 @@ export default function CopyRow(props) {
   const [std, setStd] = useState("");
   const [bt, setBt] = useState("");
   const [sta, setSta] = useState("");
+  const [savedSta, setSavedSta] = useState("");
   const [arrStn, setArrStn] = useState("");
   const [variant, setVariant] = useState("");
   const [effFromDt, setEffFromDt] = useState("");
@@ -292,7 +295,8 @@ export default function CopyRow(props) {
       setDepStn(item.depStn || "");
       setStd(item.std || "");
       setBt(decimalToHHMM(item.bt));
-      setSta(item.sta || "");
+      setSta("");
+      setSavedSta(item.sta || "");
       setArrStn(item.arrStn || "");
       setVariant(item.variant || "");
 
@@ -311,6 +315,8 @@ export default function CopyRow(props) {
     }
   };
 
+  const arrival = useScheduleArrival({ depStn, arrStn, std, bt, effFromDt, effToDt, dow }, open);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -326,24 +332,27 @@ export default function CopyRow(props) {
 
     try {
       setLoading(true);
-      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (!arrival.value || arrivalMismatch(sta, arrival.value)) {
+        toast.error(arrival.error || "Check the calculated arrival time before saving.");
+        return;
+      }
       const response = await api.post(
         "/add-Data",
         {
-          flight, depStn, std, bt, sta, arrStn, variant, effFromDt, effToDt,
-          dow, domINTL, userTag1, userTag2, remarks1, timeZone, remarks2,
+          flight, depStn, std, bt, sta: sta || arrival.value?.sta, arrStn, variant, effFromDt, effToDt,
+          dow, domINTL, userTag1, userTag2, remarks1, remarks2, arrivalDayOffset: arrival.value?.arrivalDayOffset,
         }
       );
 
       if (response.status === 201 || response.status === 200) {
         toast.success("Copy successful!");
-        setTimeout(() => window.dispatchEvent(new Event("refreshData")), 1500);
+        window.dispatchEvent(new Event("network:updated"));
         handleClose();
       }
     } catch (err) {
       console.error(err);
       const actualError = err.response?.data?.message || err.response?.data?.error || err.response?.data?.msg || err.message || "An error occurred";
-      toast.error(err.response?.status === 400 ? `Error: Record already exists (${actualError})` : `Failed: ${actualError}`);
+      toast.error(actualError);
     } finally {
       setLoading(false);
     }
@@ -439,13 +448,15 @@ export default function CopyRow(props) {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   <InputGroup label="STD (LT)">
-                    <input className={baseInputStyles} required type="time" value={std} onChange={handleSTD} />
+                    <input className={baseInputStyles} required type="time" aria-label="STD (LT)" value={std} onChange={handleSTD} />
                   </InputGroup>
                   <InputGroup label="BT">
                     <input className={baseInputStyles} required type="time" value={bt} onChange={handleBT} />
                   </InputGroup>
                   <InputGroup label="STA (LT)">
-                    <input className={baseInputStyles} type="time" value={sta} onChange={handleSTA} />
+                    <input className={baseInputStyles} type="time" aria-label="STA (LT)" value={sta || arrival.value?.sta || ""} onChange={handleSTA} />
+                    <ScheduleArrivalStatus preview={arrival} manual={sta} saved={savedSta}
+                      onUseCalculated={() => setSta("")} />
                   </InputGroup>
                 </div>
 

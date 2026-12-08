@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api from "../../../apiConfig";
 import dayjs from 'dayjs';
 import { twMerge } from "tailwind-merge";
-import { Save, Clock } from "lucide-react";
+import { Save, Clock, Plus } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -52,7 +52,7 @@ const StyledSelect = ({ value, onChange, options, ...props }) => (
       {...props}
     >
       {options.map((opt) => (
-        <option key={opt} value={opt}>{opt}</option>
+        <option key={opt} value={opt}>{opt || "Select"}</option>
       ))}
     </select>
     <div className="pointer-events-none absolute inset-y-0 right-1 flex items-center px-1 text-slate-500">
@@ -75,7 +75,7 @@ const StationsTable = () => {
     setSelectedHomeTimeZone(newTz);
     try {
       await api.post('/saveStation', {
-        stations: data,
+        stations: data.filter((station) => station._id),
         homeTimeZone: newTz,
       });
       toast.success("Home timezone updated successfully!");
@@ -173,11 +173,12 @@ const StationsTable = () => {
       const response = await api.post('/saveStation', requestData);
 
       if (response.status === 201 || response.status === 200) {
+        setData(response.data.filter(Boolean));
         toast.success("Stations updated successfully!");
         setTimeout(() => window.dispatchEvent(new Event("refreshData")), 1500);
       }
     } catch (error) {
-      toast.error("An error occurred while saving.");
+      toast.error(error.response?.data?.message || "An error occurred while saving.");
     } finally {
       setIsLoading(false);
     }
@@ -210,6 +211,11 @@ const StationsTable = () => {
             </div>
           </div>
         </div>
+        <button type="button" disabled={isFetching || isLoading}
+          className="inline-flex items-center gap-2 self-start rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          onClick={() => setData((rows) => [...rows, { stationName: "", ianaTimeZone: "", stdtz: "", currencyCode: currencyOptions[0] }])}>
+          <Plus size={16} /> Add station
+        </button>
       </div>
 
       {/* --- TABLE CARD --- */}
@@ -229,6 +235,7 @@ const StationsTable = () => {
 
                 <th rowSpan={2} className="p-2 border-r border-b border-slate-200 dark:border-slate-700 text-center min-w-[120px] text-sm font-bold text-slate-500 dark:text-slate-400">STD TZ</th>
                 <th rowSpan={2} className="p-2 border-r border-b border-slate-200 dark:border-slate-700 text-center min-w-[120px] text-sm font-bold text-slate-500 dark:text-slate-400">DST TZ</th>
+                <th rowSpan={2} className="p-2 border-r border-b border-slate-200 dark:border-slate-700 text-center min-w-[185px] text-sm font-bold text-slate-500 dark:text-slate-400">IANA Time Zone</th>
                 <th rowSpan={2} className="p-2 border-r border-b border-slate-200 dark:border-slate-700 text-center min-w-[80px] text-sm font-bold text-slate-500 dark:text-slate-400">CCY</th>
                 <th rowSpan={2} className="p-2 border-r border-b border-slate-200 dark:border-slate-700 text-center min-w-[140px] text-sm font-bold text-slate-500 dark:text-slate-400">Next DST Start</th>
                 <th rowSpan={2} className="p-2 border-r border-b border-slate-200 dark:border-slate-700 text-center min-w-[140px] text-sm font-bold text-slate-500 dark:text-slate-400">Next DST End</th>
@@ -254,13 +261,18 @@ const StationsTable = () => {
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {isFetching ? (
                 <tr>
-                  <td colSpan={17} className="p-10 text-center text-slate-500 text-base">Loading station data...</td>
+                  <td colSpan={18} className="p-10 text-center text-slate-500 text-base">Loading station data...</td>
                 </tr>
               ) : (
                 data.map((row, index) => (
                   <tr key={index} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group">
                     <td className="p-2 text-center text-sm font-medium text-slate-500 border-r border-slate-100 dark:border-slate-800 sticky left-0 z-20 bg-white/95 dark:bg-slate-900/95 group-hover:bg-slate-50 dark:group-hover:bg-slate-800/50">{index + 1}</td>
-                    <td className="p-2 text-center text-sm font-medium text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800 sticky left-[40px] z-20 bg-white/95 dark:bg-slate-900/95 group-hover:bg-slate-50 dark:group-hover:bg-slate-800/50 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.02)]">{row.stationName}</td>
+                    <td className="p-2 text-center text-sm font-medium text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800 sticky left-[40px] z-20 bg-white/95 dark:bg-slate-900/95 group-hover:bg-slate-50 dark:group-hover:bg-slate-800/50 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.02)]">
+                      {row._id ? row.stationName : (
+                        <StyledInput aria-label="Station code" value={row.stationName} maxLength={4}
+                          onChange={(e) => handleInputChange(e, index, "stationName")} />
+                      )}
+                    </td>
 
                     <td className="p-1 border-r border-slate-100 dark:border-slate-800 bg-orange-50/10">
                       <StyledInput
@@ -280,10 +292,14 @@ const StationsTable = () => {
                     </td>
 
                     <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                      <StyledSelect value={row.stdtz} options={TIMEZONES} onChange={(e) => handleInputChange(e, index, 'stdtz')} />
+                      <StyledSelect value={row.stdtz} options={["", ...TIMEZONES]} onChange={(e) => handleInputChange(e, index, 'stdtz')} />
                     </td>
                     <td className="p-1 border-r border-slate-100 dark:border-slate-800">
                       <StyledSelect value={row.dsttz} options={TIMEZONES} onChange={(e) => handleInputChange(e, index, 'dsttz')} />
+                    </td>
+                    <td className="p-1 border-r border-slate-100 dark:border-slate-800">
+                      <StyledInput aria-label={`${row.stationName || "New station"} IANA time zone`} value={row.ianaTimeZone}
+                        placeholder="e.g. Asia/Singapore" onChange={(e) => handleInputChange(e, index, "ianaTimeZone")} />
                     </td>
                     <td className="p-1 border-r border-slate-100 dark:border-slate-800">
                       <StyledSelect

@@ -10,6 +10,8 @@ import "react-toastify/dist/ReactToastify.css";
 import useEscapeKey from "../../../hooks/useEscapeKey";
 import { invalidateFleetMetricsCache } from "./fleetMetricsCache";
 import DateInput from "./DateInput";
+import { ScheduleArrivalStatus } from "./ScheduleArrivalStatus";
+import { arrivalMismatch, useScheduleArrival } from "./useScheduleArrival";
 
 // --- UTILITIES ---
 function cn(...inputs) {
@@ -35,6 +37,7 @@ const InputField = ({ label, error, icon: Icon, type, ...props }) => {
         )}
         <Field
           type={type}
+          aria-label={label}
           className={cn(
             "flex h-10 w-full rounded-lg border bg-slate-50 dark:bg-slate-800/50 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all duration-200 disabled:opacity-60 disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:cursor-not-allowed",
             Icon ? "pl-9" : "",
@@ -81,6 +84,8 @@ const ComboboxField = ({ label, name, value, onChange, error, options = [], disa
         <input
           type="text"
           name={name}
+          aria-label={label}
+          required={required}
           value={value}
           disabled={disabled}
           onChange={(e) => {
@@ -148,6 +153,7 @@ const AddNetwork = ({ setAdd }) => {
   const [dropdownData, setDropdownData] = useState({ from: [], to: [] });
   const [formData, setFormData] = useState(initialFormData);
   const [errors, setErrors] = useState({});
+  const arrival = useScheduleArrival(formData, isOpen);
 
   useEscapeKey(isOpen, () => {
     setIsOpen(false);
@@ -243,7 +249,7 @@ const AddNetwork = ({ setAdd }) => {
       case "dow": if (!/^[1-7]{0,7}$/.test(value)) errorMsg = "Digits 1-7 only (Max 7 digits)"; break;
       case "bt":
         if (!/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/.test(value))
-          errorMsg = "Enter valid duration HH:MM (00:00 - 23:59)";
+          errorMsg = "Enter duration from 00:01 to 23:59";
         break;
       case "userTag1":
       case "userTag2":
@@ -265,21 +271,30 @@ const AddNetwork = ({ setAdd }) => {
       return;
     }
 
+    if (!arrival.value || arrivalMismatch(formData.sta, arrival.value)) {
+      toast.error(arrival.error || "Check the calculated arrival time before saving.");
+      return;
+    }
     setLoading(true);
     try {
-      const payload = { ...formData, domINTL: formData.domINTL.toLowerCase(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+      const payload = {
+        ...formData,
+        sta: formData.sta || arrival.value.sta,
+        arrivalDayOffset: arrival.value.arrivalDayOffset,
+        domINTL: formData.domINTL.toLowerCase(),
+      };
       const response = await api.post("/add-Data", payload);
 
       if (response.status === 201 || response.status === 200) {
         toast.success("Record added successfully!");
         invalidateFleetMetricsCache();
         window.dispatchEvent(new CustomEvent("assignments:updated"));
-        setTimeout(() => window.dispatchEvent(new Event("refreshData")), 1500);
+        window.dispatchEvent(new Event("network:updated"));
         handleClose();
       }
     } catch (err) {
       const msg = err.response?.data?.message || err.response?.data?.error || err.message || "An error occurred";
-      toast.error(err.response?.status === 400 ? "Record already exists" : msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -339,14 +354,12 @@ const AddNetwork = ({ setAdd }) => {
                       error={errors.bt}
                       required
                     />
-                    <ComboboxField
-                      label="STA (Local)"
-                      name="sta"
-                      placeholder="HH:MM"
-                      value={formData.sta}
-                      onChange={handleChange}
-                      options={timeOptions}
-                    />
+                    <div>
+                      <InputField label="STA (Local)" name="sta" type="time"
+                        value={formData.sta || arrival.value?.sta || ""} onChange={handleChange} />
+                      <ScheduleArrivalStatus preview={arrival} manual={formData.sta}
+                        onUseCalculated={() => setFormData((current) => ({ ...current, sta: "" }))} />
+                    </div>
 
                     <InputField label="Effective From" name="effFromDt" type="date" icon={Calendar} value={formData.effFromDt} onChange={handleChange} error={errors.effFromDt} required />
                     <InputField label="Effective To" name="effToDt" type="date" icon={Calendar} value={formData.effToDt} onChange={handleChange} error={errors.effToDt} required min={formData.effFromDt} />

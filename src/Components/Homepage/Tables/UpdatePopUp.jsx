@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import api from "../../../apiConfig";
+import { ScheduleArrivalStatus } from "./ScheduleArrivalStatus";
+import { arrivalMismatch, useScheduleArrival } from "./useScheduleArrival";
 import moment from "moment";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "react-toastify";
@@ -69,6 +71,7 @@ const UpdatePopUp = (props) => {
   const [std, setStd] = useState("");
   const [bt, setBt] = useState("");
   const [sta, setSta] = useState("");
+  const [savedSta, setSavedSta] = useState("");
   const [arrStn, setArrStn] = useState("");
   const [variant, setVariant] = useState("");
   const [effFromDt, setEffFromDt] = useState("");
@@ -241,14 +244,15 @@ const UpdatePopUp = (props) => {
       const item = response.data;
 
       // Adapted for native HTML5 Date inputs (requires YYYY-MM-DD)
-      const formtEffFromDate = item.effFromDt ? moment(item.effFromDt).format("YYYY-MM-DD") : "";
-      const formtEfftoDate = item.effToDt ? moment(item.effToDt).format("YYYY-MM-DD") : "";
+      const formtEffFromDate = item.effFromDt ? moment.utc(item.effFromDt).format("YYYY-MM-DD") : "";
+      const formtEfftoDate = item.effToDt ? moment.utc(item.effToDt).format("YYYY-MM-DD") : "";
 
       setFlight(item.flight || "");
       setDepStn(item.depStn || "");
       setStd(item.std || "");
       setBt(item.bt || "");
-      setSta(item.sta || "");
+      setSta("");
+      setSavedSta(item.sta || "");
       setArrStn(item.arrStn || "");
       setVariant(item.variant || "");
       setEffFromDt(formtEffFromDate);
@@ -284,6 +288,8 @@ const UpdatePopUp = (props) => {
   }
 
   // Submit Handler
+  const arrival = useScheduleArrival({ depStn, arrStn, std, bt, effFromDt, effToDt, dow }, openUpdate && !isBulkUpdate);
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!effFromDt && !isBulkUpdate) {
@@ -302,10 +308,13 @@ const UpdatePopUp = (props) => {
       return;
     }
 
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!isBulkUpdate && (!arrival.value || arrivalMismatch(sta, arrival.value))) {
+      toast.error(arrival.error || "Check the calculated arrival time before saving.");
+      return;
+    }
     const productData = {
-      flight, depStn, std, bt, sta, arrStn, variant, effFromDt, effToDt,
-      dow, domINTL, userTag1, userTag2, remarks1, remarks2, timeZone
+      flight, depStn, std, bt, sta: sta || arrival.value?.sta, arrStn, variant, effFromDt, effToDt,
+      dow, domINTL, userTag1, userTag2, remarks1, remarks2, arrivalDayOffset: arrival.value?.arrivalDayOffset,
     };
 
     removeEmptyFields(productData);
@@ -323,19 +332,19 @@ const UpdatePopUp = (props) => {
         .then((response) => {
           const data = response.data;
           setLoading(false);
+          if (!isBulkUpdate && data.updatedFlights?.[0]) {
+            setSavedSta(data.updatedFlights[0].sta);
+            setSta("");
+          }
           toast.success("Updated successfully");
           setMessage(data.message);
           invalidateFleetMetricsCache();
           window.dispatchEvent(new CustomEvent("assignments:updated"));
-          setTimeout(() => window.dispatchEvent(new Event("refreshData")), 2000);
+          window.dispatchEvent(new Event("network:updated"));
         })
         .catch((error) => {
           console.error(error);
-          if (error.response && error.response.status === 400 && error.response.data.message === "Data with this combination already exists") {
-            toast.error("Data with this combination already exists");
-          } else {
-            toast.error("An error occurred");
-          }
+          toast.error(error.response?.data?.message || "Could not update the schedule.");
           setLoading(false);
         });
     }
@@ -433,14 +442,15 @@ const UpdatePopUp = (props) => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   <InputGroup label="STD (LT)">
-                    <input className={baseInputStyles} required={!isBulkUpdate} type="time" value={std} onChange={handleSTD} />
+                    <input className={baseInputStyles} required={!isBulkUpdate} type="time" aria-label="STD (LT)" value={std} onChange={handleSTD} />
                   </InputGroup>
                   <InputGroup label="BT">
-                    <input className={baseInputStyles} required={!isBulkUpdate} type="time" value={bt} onChange={handleBT} />
+                    <input className={baseInputStyles} required={!isBulkUpdate} type="time" aria-label="Block time" value={bt} onChange={handleBT} />
                   </InputGroup>
                   <InputGroup label="STA (LT)">
-                    {/* Value is tied to state, meaning it can be over-written by handleSTA, but also updated by useEffect */}
-                    <input className={baseInputStyles} type="time" value={sta} onChange={handleSTA} />
+                    <input className={baseInputStyles} type="time" aria-label="STA (LT)" value={sta || arrival.value?.sta || savedSta || ""} onChange={handleSTA} />
+                    <ScheduleArrivalStatus preview={arrival} manual={sta} saved={savedSta}
+                      onUseCalculated={() => setSta("")} />
                   </InputGroup>
                 </div>
 

@@ -31,6 +31,7 @@ import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import DateInput from "./DateInput";
 import { formatDateForDisplay, toIsoDate } from "./dateUtils";
+import "./dashboard.css";
 
 function cn(...inputs) {
   return twMerge(clsx(inputs));
@@ -390,7 +391,7 @@ const OPERATIONAL_SECTIONS = [
     title: "Traffic",
     icon: BarChart3,
     rows: [
-      { label: "Destinations", key: "destinations" },
+      { label: "Stations Served", key: "destinations" },
       { label: "Departures", key: "departures" },
       { label: "Seats", key: "seats" },
       { label: "Pax", key: "pax", format: "integer" },
@@ -1417,6 +1418,8 @@ const DashboardTable = () => {
     category: "Planned",
     label: "both",
     periodicity: "weekly",
+    fromDate: "",
+    toDate: "",
   });
 
   const [filters, setFilters] = useState({
@@ -1509,6 +1512,8 @@ const DashboardTable = () => {
       category: selectedValues.category,
       label: selectedValues.label,
       periodicity: selectedValues.periodicity,
+      fromDate: selectedValues.fromDate || undefined,
+      toDate: selectedValues.toDate || undefined,
     };
 
     Object.entries(filters).forEach(([key, values]) => {
@@ -1729,6 +1734,8 @@ const DashboardTable = () => {
     const filterSummary = [
       `Label: ${selectedValues.label}`,
       `Periodicity: ${selectedValues.periodicity}`,
+      ...(selectedValues.fromDate ? [`From: ${selectedValues.fromDate}`] : []),
+      ...(selectedValues.toDate ? [`To: ${selectedValues.toDate}`] : []),
       ...Object.entries(filters).map(([key, values]) => `${key}: ${(values || []).map((item) => item.label || item.value).join(", ") || "All"}`),
     ];
     rows.push(["Applied filters", ...filterSummary, ...Array(Math.max(periodColumns.length - filterSummary.length, 0)).fill("")]);
@@ -1779,7 +1786,7 @@ const DashboardTable = () => {
         <tr key={node.id} className="group hover:bg-indigo-50/40 dark:hover:bg-indigo-500/5">
           <td
             className={cn(
-              "sticky left-0 z-20 w-[340px] min-w-[340px] max-w-[340px] border-b border-r border-slate-200 bg-slate-50/95 px-4 py-3 text-sm shadow-[4px_0_10px_-2px_rgba(0,0,0,0.05)] group-hover:bg-indigo-50/80 dark:border-slate-800 dark:bg-slate-950/80 dark:group-hover:bg-slate-900",
+              "dashboard-metric sticky left-0 z-10 border-b border-r border-slate-200 bg-slate-50 px-4 py-3 text-sm shadow-[4px_0_10px_-2px_rgba(0,0,0,0.05)] group-hover:bg-indigo-50 dark:border-slate-800 dark:bg-slate-950 dark:group-hover:bg-slate-900",
               node.emphasize ? "font-semibold text-slate-900 dark:text-slate-50" : "text-slate-700 dark:text-slate-200"
             )}
           >
@@ -1902,8 +1909,18 @@ const DashboardTable = () => {
                 value={selectedValues.periodicity}
                 onChange={(value) => setSelectedValues((prev) => ({ ...prev, periodicity: value }))}
               />
-
-
+              {["fromDate", "toDate"].map((field) => (
+                <label key={field} className="text-sm text-slate-600 dark:text-slate-300">
+                  {field === "fromDate" ? "Report from" : "Report through"}
+                  <DateInput
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 dark:border-slate-700 dark:bg-slate-900"
+                    value={selectedValues[field]}
+                    min={field === "toDate" ? selectedValues.fromDate : undefined}
+                    max={field === "fromDate" ? selectedValues.toDate : undefined}
+                    onValueChange={(value) => setSelectedValues((previous) => ({ ...previous, [field]: value }))}
+                  />
+                </label>
+              ))}
             </div>
 
             <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -1974,17 +1991,18 @@ const DashboardTable = () => {
 
 
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white/85 shadow-xl shadow-slate-900/5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/70">
-          <div className="overflow-x-auto">
-            <table className="min-w-full border-collapse">
+          <div className="dashboard-report-scroll relative isolate max-h-[70vh] overflow-auto" tabIndex={0} role="region" aria-label="Dashboard report">
+            <table className="min-w-full border-separate border-spacing-0">
               <thead>
                 <tr className="bg-slate-50/90 dark:bg-slate-950/40">
-                  <th className="sticky left-0 z-20 w-[340px] min-w-[340px] max-w-[340px] border-b border-r border-slate-200 bg-slate-50/95 px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-500 backdrop-blur dark:border-slate-800 dark:bg-slate-950/80 dark:text-slate-400">
+                  <th scope="col" className="dashboard-metric sticky left-0 top-0 z-30 border-b border-r border-slate-200 bg-slate-50 px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
                     Metric
                   </th>
                   {periodColumns.map((period) => (
                     <th
                       key={period.key}
-                      className="w-[140px] min-w-[140px] max-w-[140px] border-b border-slate-200 bg-white px-3 py-3 text-center text-sm font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-200"
+                      scope="col"
+                      className="sticky top-0 z-20 w-[140px] min-w-[140px] max-w-[140px] border-b border-slate-200 bg-white px-3 py-3 text-center text-sm font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
                     >
                       <div className="text-sm font-semibold leading-tight text-slate-800 dark:text-slate-200">{period.dateLabel}</div>
                     </th>
@@ -1998,18 +2016,19 @@ const DashboardTable = () => {
                   return (
                     <React.Fragment key={section.title}>
                       <tr className="bg-slate-100/70 dark:bg-slate-950/50">
-                        <td colSpan={periodColumns.length + 1} className="sticky left-0 z-10 w-[340px] border-b border-slate-200 bg-slate-100/90 px-4 py-3 text-sm font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-950/80 dark:text-slate-50">
+                        <th scope="row" className="dashboard-metric sticky left-0 z-10 border-b border-slate-200 bg-slate-100 px-4 py-3 text-left text-sm font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50">
                           <span className="inline-flex items-center gap-2">
                             <Icon size={15} className="text-indigo-600 dark:text-indigo-300" />
                             {section.title}
                           </span>
-                        </td>
+                        </th>
+                        {periodColumns.length > 0 && <td colSpan={periodColumns.length} className="border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-950" />}
                       </tr>
                       {section.rows.map((row) => (
                         <tr key={`${section.title}-${row.label}`} className="group hover:bg-indigo-50/40 dark:hover:bg-indigo-500/5">
-                          <td className="sticky left-0 z-20 w-[340px] min-w-[340px] max-w-[340px] border-b border-r border-slate-200 bg-slate-50/95 px-4 py-3 text-sm font-medium text-slate-700 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.05)] group-hover:bg-indigo-50/80 dark:border-slate-800 dark:bg-slate-950/80 dark:group-hover:bg-slate-900 dark:text-slate-200">
+                          <th scope="row" className="dashboard-metric sticky left-0 z-10 border-b border-r border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm font-medium text-slate-700 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.05)] group-hover:bg-indigo-50 dark:border-slate-800 dark:bg-slate-950 dark:group-hover:bg-slate-900 dark:text-slate-200">
                             {row.label}
-                          </td>
+                          </th>
                           {periodColumns.map((period) => (
                             <td
                               key={`${row.label}-${period.key}`}
@@ -2027,12 +2046,13 @@ const DashboardTable = () => {
                 })}
 
                 <tr className="bg-slate-100/70 dark:bg-slate-950/50">
-                  <td colSpan={periodColumns.length + 1} className="sticky left-0 z-10 w-[340px] border-b border-slate-200 bg-slate-100/90 px-4 py-3 text-sm font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-950/80 dark:text-slate-50">
+                  <th scope="row" className="dashboard-metric sticky left-0 z-10 border-b border-slate-200 bg-slate-100 px-4 py-3 text-left text-sm font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50">
                     <span className="inline-flex items-center gap-2">
                       <CircleDollarSign size={15} className="text-indigo-600 dark:text-indigo-300" />
                       Financial segment
                     </span>
-                  </td>
+                  </th>
+                  {periodColumns.length > 0 && <td colSpan={periodColumns.length} className="border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-950" />}
                 </tr>
                 <tr className="bg-slate-50/80 dark:bg-slate-950/30">
                   <td colSpan={periodColumns.length + 1} className="border-b border-slate-200 px-4 py-4 dark:border-slate-800">
@@ -2075,12 +2095,13 @@ const DashboardTable = () => {
                   return (
                     <React.Fragment key={section.title}>
                       <tr className="bg-slate-100/50 dark:bg-slate-950/40">
-                        <td colSpan={periodColumns.length + 1} className="sticky left-0 z-10 w-[340px] border-b border-slate-200 bg-slate-50/90 px-4 py-3 text-sm font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-100">
+                        <th scope="row" className="dashboard-metric sticky left-0 z-10 border-b border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
                           <span className="inline-flex items-center gap-2">
                             <Icon size={15} className="text-indigo-600 dark:text-indigo-300" />
                             {section.title}
                           </span>
-                        </td>
+                        </th>
+                        {periodColumns.length > 0 && <td colSpan={periodColumns.length} className="border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900" />}
                       </tr>
                       {renderFinanceNodes(section.rows)}
                     </React.Fragment>

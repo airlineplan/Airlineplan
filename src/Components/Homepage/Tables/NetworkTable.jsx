@@ -18,6 +18,7 @@ import useEscapeKey from "../../../hooks/useEscapeKey";
 import UpdatePopUp from "./UpdatePopUp";
 import CopyRow from "./CopyRow";
 import AddNetwork from "./AddNetwork";
+import { arrivalDayLabel } from "./useScheduleArrival";
 import { invalidateFleetMetricsCache } from "./fleetMetricsCache";
 
 // --- UTILITIES ---
@@ -125,6 +126,7 @@ export default function NetworkTable() {
   const [networkTableData, setNetworkTableData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [importJobId, setImportJobId] = useState("");
 
   // Modals & Menus
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -171,6 +173,8 @@ export default function NetworkTable() {
       }
     };
     fetchData();
+    window.addEventListener("network:updated", fetchData);
+    return () => window.removeEventListener("network:updated", fetchData);
   }, []);
 
   // --- HANDLERS ---
@@ -292,39 +296,49 @@ export default function NetworkTable() {
         },
       });
 
-      setLoading(false);
-
-      if (response.data.skippedRows && response.data.skippedRows.length > 0) {
-        response.data.skippedRows.forEach((skippedRow) => {
-          if (skippedRow.error === "Invalid flight number") toast.error("Flight number is invalid for a row.");
-          else if (skippedRow.error === "Invalid departure station") toast.error("Departure station is invalid for a row.");
-          else if (skippedRow.error === "Invalid Arr stn station") toast.error("Arr station is invalid for a row.");
-          else if (skippedRow.error === "Invalid variant station") toast.error("Invalid variant for a row.");
-          else if (skippedRow.error === "Invalid day of week") toast.error("Day of week is invalid for a row.");
-          else if (skippedRow.error === "Data already exists") toast.error("Data already exists for a row.");
-        });
-      } else {
-        setIsUploadOpen(false);
-        invalidateFleetMetricsCache();
-        window.dispatchEvent(new CustomEvent("assignments:updated"));
-        setTimeout(() => window.dispatchEvent(new Event("refreshData")), 2000);
-      }
-
-      if (response.data.status === 200) {
-        toast.success(response.data.msg);
-        setIsUploadOpen(false);
-        invalidateFleetMetricsCache();
-        window.dispatchEvent(new CustomEvent("assignments:updated"));
-        setTimeout(() => window.dispatchEvent(new Event("refreshData")), 2000);
-      }
-
+      if (!response.data.jobId) throw new Error("The server did not return an import job.");
+      setImportJobId(response.data.jobId);
+      toast.info("Schedule import started.");
     } catch (error) {
-      console.error(error);
       setLoading(false);
-      const errorMessage = error.response?.data?.msg || "An error occurred";
-      toast.error(errorMessage);
+      toast.error(error.response?.data?.message || error.message || "Schedule import failed.");
     }
   };
+
+  useEffect(() => {
+    if (!importJobId) return;
+    const controller = new AbortController();
+    let timer;
+    const poll = async () => {
+      try {
+        const { data: job } = await api.get(`/importUser/${importJobId}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (job.status === "processing") {
+          timer = window.setTimeout(poll, 1000);
+          return;
+        }
+        if (job.status === "failed") toast.error(job.error || "Schedule import failed.");
+        else if (job.failedRows) toast.warning(`Imported ${job.successRows}, rejected ${job.failedRows}. ${job.error || ""}`);
+        else toast.success(`Imported ${job.successRows} schedule rows.`);
+        setImportJobId("");
+        setLoading(false);
+        setIsUploadOpen(false);
+        invalidateFleetMetricsCache();
+        window.dispatchEvent(new CustomEvent("assignments:updated"));
+        window.dispatchEvent(new Event("network:updated"));
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setImportJobId("");
+        setLoading(false);
+        toast.error(error.response?.data?.message || "Unable to check schedule import status.");
+      }
+    };
+    poll();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [importJobId]);
 
   // --- COLUMNS CONFIG ---
   const columns = [
@@ -478,7 +492,7 @@ export default function NetworkTable() {
                         <td className="p-3 text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap">{row.depStn}</td>
                         <td className="p-3 text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap">{row.std}</td>
                         <td className="p-3 text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap">{row.bt}</td>
-                        <td className="p-3 text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap">{row.sta}</td>
+                        <td className="p-3 text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap">{row.sta}{arrivalDayLabel(row.arrivalDayOffset)}</td>
                         <td className="p-3 text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap">{row.arrStn}</td>
                         <td className="p-3 text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap">
                           <span className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
