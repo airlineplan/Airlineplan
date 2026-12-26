@@ -2334,6 +2334,7 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
   const [costConfigLoadFailed, setCostConfigLoadFailed] = useState(false);
   const [savingCostConfig, setSavingCostConfig] = useState(false);
   const [mrScheduleDirty, setMrScheduleDirty] = useState(false);
+  const [savedReserveInputs, setSavedReserveInputs] = useState(null);
   const mrScheduleBusy = loadingCostConfig || savingCostConfig || generatingMrSchedule;
   const mrScheduleHasWarnings = maintenanceReserveSchedule.some(row => !row.invoiceLocked && utilisationWarnings[row.utilisationStatus]);
   const [fxCurrencyOptions, setFxCurrencyOptions] = useState(DEFAULT_CURRENCY_OPTIONS);
@@ -2412,8 +2413,10 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
             setLeasedReserve(loadedLeasedReserve);
             setMaintenanceReserveSchedule(loadedMaintenanceReserveSchedule);
             setMrScheduleDirty(false);
+            const loadedEvents = normalizeSchMxEventRows(d.schMxEvents || [], loadedMaintenanceReserveSchedule);
             setAircraftOnwing(d.aircraftOnwing || []);
-            setSchMxEvents(normalizeSchMxEventRows(d.schMxEvents || [], loadedMaintenanceReserveSchedule));
+            setSchMxEvents(loadedEvents);
+            setSavedReserveInputs({ settings: loadedLeasedReserve, events: loadedEvents });
             setSchMxEventExclusions(d.schMxEventExclusions || []);
             setTransitMx(d.transitMx || []);
             setOtherMx(d.otherMx || []);
@@ -2612,6 +2615,7 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
       };
 
       const saved = await api.post("/cost-config", payload);
+      setSavedReserveInputs({ settings: leasedReserve, events: schMxEvents });
       if (saved.data.data?.maintenanceReserveSchedule) {
         setMaintenanceReserveSchedule(normalizeMaintenanceReserveScheduleRows(saved.data.data.maintenanceReserveSchedule));
         setMrScheduleDirty(false);
@@ -2890,7 +2894,11 @@ export default function CostInputModal({ isOpen, onClose, onSaved }) {
                 />
                 <div aria-busy={mrScheduleBusy}>
                   <div className="flex justify-end gap-2 -mb-2">
-                    <button disabled={mrScheduleBusy || costConfigLoadFailed} onClick={async () => { if (await handleSave({ keepOpen: true })) setInvoiceOpen(true); }} className="rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-700">Upload Invoice</button>
+                    <button disabled={mrScheduleBusy || costConfigLoadFailed || !savedReserveInputs} onClick={async () => {
+                      // Opening an invoice alone must not trigger a cost save and reprice Actual flights.
+                      const unchanged = savedReserveInputs.settings === leasedReserve && savedReserveInputs.events === schMxEvents;
+                      if (unchanged || await handleSave({ keepOpen: true })) setInvoiceOpen(true);
+                    }} className="rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-700">Upload Invoice</button>
                     <button
                       onClick={downloadMaintenanceReserveSchedule}
                       disabled={mrScheduleBusy || mrScheduleDirty || costConfigLoadFailed}
